@@ -890,9 +890,10 @@ button, .button { -webkit-user-select: none; user-select: none; -webkit-touch-ca
   border-radius: 10px;
   font-variant-numeric: tabular-nums;
 }
-.keypad .key.op { color: var(--accent); font-size: 22px; }
+/* "=" looks like the other operators: Save, just below it, is the only filled button. */
+.keypad .key.op, .keypad .key.equals { color: var(--accent); font-size: 22px; }
 .keypad .key.clear { grid-column: span 2; color: var(--personal); font-size: 16px; }
-.keypad .key.equals { grid-column: span 2; background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.keypad .key.equals { grid-column: span 2; }
 /* Result of a calculation, at the bottom left next to the buttons. */
 .amount-result { margin-right: auto; align-self: center; font-size: 15px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .amount-popup .keypad { margin-top: 8px; }
