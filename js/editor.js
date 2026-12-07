@@ -1,5 +1,5 @@
 // Editing on the main page: change an entry's date, category, description or amounts; insert an empty
-// entry between two rows; add a record through a dialog; create a missing year tab.
+// entry between two rows; duplicate an entry; add a record through a dialog; create a missing year tab.
 //
 // Every write first checks that the row in Google Sheets is still what the page shows, so a change made
 // meanwhile (by the other person, or directly in Sheets) is never overwritten. Rows go where the sheet's
@@ -23,7 +23,8 @@ const DESCRIPTION_COLUMN = 2;
 const MONEY_FIELDS = [['paid', 'Paid'], ['personal', 'Personal'], ['cashIn', 'Cash in']];
 
 // ctx (from app.js): api, spreadsheetId(), meta(), reloadMeta(), yearTitles() (newest first),
-// refresh(titles), me(), categories(), busy(on), showError(err), notice(text), history (history.js)
+// refresh(titles), me(), categories(), busy(on), showError(err), notice(text), history (history.js),
+// entryAt(title, row) (the shown entry of that row: { element, year, entry } or null)
 export function createEditor(ctx) {
   const id = () => ctx.spreadsheetId();
   const sheetIdOf = (title) => ctx.meta().sheets.find((s) => s.properties.title === title)?.properties.sheetId;
@@ -224,8 +225,10 @@ export function createEditor(ctx) {
       menu.append(button);
       return button;
     };
-    const first = item('Insert empty record above', 'rowAbove', '', () => insertEmpty(year, gaps.above.row, gaps.above.date));
+    const first = item('Insert empty record above', 'rowAbove', '',
+      () => insertEmpty(year, gaps.above.row, gaps.above.date));
     item('Insert empty record below', 'rowBelow', '', () => insertEmpty(year, gaps.below.row, gaps.below.date));
+    item('Duplicate entry', 'copy', '', () => duplicateEntry(year, entry));
     menu.append(el('div', 'menu-sep'));
     item('Delete entry', 'trash', 'danger', () => deleteEntry(year, entry));
     showPopup(menu, anchor);
@@ -259,6 +262,28 @@ export function createEditor(ctx) {
       await writeCells(year.title, row, [[DATE_COLUMN, isoToSerial(iso)]]);
       record('Insert empty record', { kind: 'add', title: year.title, cells: [isoToSerial(iso)], row, above: aboveRow });
     });
+  }
+
+  // Copies an entry (A..I) into a new row right below it, then opens the calendar on the copy, as a copy
+  // usually gets a date of its own (picking one moves it where that date belongs).
+  async function duplicateEntry(year, entry) {
+    const { title } = year;
+    const row = entry.rowNumber + 1;
+    let copied = false;
+    await change([title], async () => {
+      const fresh = await checkUnchanged(year, entry.rowNumber);
+      const [whole] = await snapshot(title, entry.rowNumber, entry.rowNumber);
+      // A..I as Sheets has them, formulas as formulas (e.g. an amount typed as =12.40+3.60).
+      const values = Array.from({ length: INPUT_COLUMNS }, (_, c) => whole[c] ?? '');
+      await insertRowsAt(title, parseYearTab(title, fresh), row, 1);
+      await writeCells(title, row, values.map((v, c) => [c, v]).filter(([, v]) => v !== ''));
+      record('Duplicate record', { kind: 'add', title, cells: trimRow(values), row, above: whole });
+      copied = true;
+    });
+    const copy = copied && ctx.entryAt(title, row);
+    if (!copy) return;
+    copy.element.scrollIntoView({ block: 'nearest' });
+    editEntry(copy.element.querySelector('.date') || copy.element, copy.year, copy.entry);
   }
 
   // ---- Undo and redo (history.js): each change is recorded with whole-row snapshots ----
@@ -603,7 +628,7 @@ export function createEditor(ctx) {
     else dateInput.focus();
   }
 
-  return { editEntry, insertEmpty, deleteEntry, openAddDialog, openEntryMenu, closePopup };
+  return { editEntry, insertEmpty, duplicateEntry, deleteEntry, openAddDialog, openEntryMenu, closePopup };
 }
 
 // ---- Small builders ----

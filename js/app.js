@@ -234,6 +234,13 @@ async function openSpreadsheet(id) {
     },
     notice: (text) => { $('notice').textContent = text; },
     history: undoList,
+    entryAt: (title, rowNumber) => {
+      for (const element of $('months').querySelectorAll('.entry')) {
+        const info = rowInfo.get(element);
+        if (info?.year.title === title && info.entry.rowNumber === rowNumber) return { element, ...info };
+      }
+      return null;
+    },
   });
   await load(picker.period);
   await loadCategories();
@@ -893,7 +900,7 @@ $('months').addEventListener('click', (event) => {
 
 $('btn-add').addEventListener('click', () => editor?.openAddDialog());
 
-// Entry menu (delete…): right-click on a computer, press and hold on a phone.
+// Entry menu (insert, duplicate, delete): right-click on a computer, press and hold on a phone.
 let lastMenuAt = 0;
 function openMenuFor(rowElement) {
   const info = rowInfo.get(rowElement);
@@ -933,10 +940,11 @@ $('months').addEventListener('click', (event) => {
   event.stopImmediatePropagation();
 }, true);
 
-// ---- Swiping a row (finger or mouse): to the right it shows "Insert an empty record above / below",
-// to the left "Delete record". The row stays open on its buttons until one is pressed or anything else is.
+// ---- Swiping a row (finger or mouse): to the right it shows "Insert an empty record above / below" and
+// "Duplicate record", to the left "Delete record". The row stays open on its buttons until one is pressed
+// or anything else is.
 
-const SWIPE_OPEN = { left: 112, right: 64 }; // How far the row stays moved while that side's buttons show.
+const SWIPE_OPEN = { left: 168, right: 64 }; // How far the row stays moved while that side's buttons show.
 let swipe = null; // The drag in progress: { row, startX, startY, base, active, layer }
 let openSwipe = null; // The row resting open: { row, layer, offset }
 
@@ -963,9 +971,11 @@ function swipeLayer(row) {
     return b;
   };
   const left = el('div', 'swipe-side left');
+  const { above, below } = gaps;
   left.append(
-    button('add', 'rowAbove', 'Insert an empty record above', () => editor.insertEmpty(year, gaps.above.row, gaps.above.date)),
-    button('add', 'rowBelow', 'Insert an empty record below', () => editor.insertEmpty(year, gaps.below.row, gaps.below.date)),
+    button('add', 'rowAbove', 'Insert an empty record above', () => editor.insertEmpty(year, above.row, above.date)),
+    button('add', 'rowBelow', 'Insert an empty record below', () => editor.insertEmpty(year, below.row, below.date)),
+    button('add', 'copy', 'Duplicate record', () => editor.duplicateEntry(year, entry)),
   );
   const right = el('div', 'swipe-side right');
   right.append(button('delete', 'trash', 'Delete record', () => editor.deleteEntry(year, entry)));
