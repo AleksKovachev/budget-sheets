@@ -43,7 +43,7 @@ when it writes to it).
 |---|---|
 | `index.html`, `js/app.js` | Main page: period picker, search bar (results replace the month cards), balance card, totals table, month cards with entries, swiping rows (right: insert above/below and duplicate; left: delete), the entry menu (right-click, or press and hold), undo/redo. |
 | `js/editor.js` | Every edit made from the main page: dates, categories, descriptions, amounts, adding, inserting, duplicating and deleting entries. |
-| `js/search.js` | Finds records of all years by parts of their descriptions, in either alphabet ("Billa" also finds "Била"), and sorts them by relevance or recency. |
+| `js/search.js` | Finds records of the shown period by parts of their descriptions, in either alphabet ("Billa" also finds "Била"), and sorts them by relevance or recency. |
 | `raw.html`, `js/raw.js` | Raw data page: a year tab as an editable grid. |
 | `stats.html`, `js/stats.js` | Statistics page: dashboard gauges, expenses by category, expenses over time, period to period comparison, expenses report, and filters that apply to all of them. |
 | `js/charts.js` | SVG charts for the statistics page (gauge, donut, stacked columns, lines). |

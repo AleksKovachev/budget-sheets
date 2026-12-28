@@ -208,7 +208,6 @@ async function openSpreadsheet(id) {
       years: () => yearTitles.map(Number),
       period: savedPeriod() || defaultPeriod(),
       onChange: (period) => {
-        clearSearch(); // (A search covers all periods.)
         storage.local.set(PERIOD_KEY, JSON.stringify(period));
         run(() => load(period));
       },
@@ -301,6 +300,7 @@ function savedPeriod() {
 
 $('btn-reset').addEventListener('click', () => {
   clearViewState();
+  clearSearch();
   showOrder();
   picker?.set(defaultPeriod()); // Redraws (and the entry order with it).
   storage.local.remove(PERIOD_KEY); // (So the default keeps following the current month.)
@@ -339,7 +339,7 @@ async function refresh(titles) {
   const existing = titles.filter((t) => yearTitles.includes(t));
   await fetchYears(existing);
   if (!data) return;
-  const missing = shownTitles().filter((t) => !cache.has(t));
+  const missing = titlesFor(data.period).filter((t) => !cache.has(t));
   if (missing.length) await fetchYears(missing);
   showPeriod(data.period);
 }
@@ -362,11 +362,6 @@ const cache = new Map();
 // The years the period needs, plus the newest year (for the current balance).
 function titlesFor(period) {
   return [...new Set([...yearsFor(period), yearTitles[0]])];
-}
-
-// The years to keep fresh: every year while searching, otherwise the ones the shown period needs.
-function shownTitles() {
-  return searching() ? yearTitles : titlesFor(data.period);
 }
 
 // Reads the given year tabs; returns the titles whose content changed.
@@ -422,8 +417,8 @@ async function syncNow() {
   // The tab list every 30 s (a year tab may have been added or deleted in Google Sheets).
   let tabsChanged = Date.now() - metaReadAt >= META_INTERVAL_MS && (await reloadMeta());
   const due = () => {
-    const now = Date.now();
-    return shownTitles().filter((t) => t === yearTitles[0] || now - (cache.get(t)?.fetchedAt || 0) >= PAST_YEARS_MS);
+    const old = Date.now() - PAST_YEARS_MS;
+    return titlesFor(data.period).filter((t) => t === yearTitles[0] || (cache.get(t)?.fetchedAt || 0) <= old);
   };
   let changed;
   try {
@@ -626,7 +621,9 @@ function renderMonths() {
   swipe = null;
   const cards = searching() ? resultCards() : monthCards();
   $('months').replaceChildren(...cards);
-  $('empty').textContent = searching() ? noResultsText() : 'No entries in this period.';
+  $('empty').textContent = searching()
+    ? `${data.period.label}: no records found for "${searchQuery()}".`
+    : 'No entries in this period.';
   $('empty').hidden = cards.length > 0;
   markClippedDescriptions();
 }
@@ -776,34 +773,25 @@ function carryCard(year) {
   return finishCard(section);
 }
 
-// ---- Search: records of all years by parts of their descriptions (search.js), shown instead of the months ----
+// ---- Search: the period's records by parts of their descriptions (search.js), shown instead of the months ----
 
 let recentFirst = false; // Order of the results: the most relevant or the most recent first.
-let yearsReading = null; // Reading the years that aren't in the cache yet.
 let searchTimer = 0;
 
 const searchQuery = () => $('search').value.trim();
 const searching = () => searchQuery().length >= MIN_QUERY;
 
 function resultCards() {
-  const years = yearTitles.filter((t) => cache.has(t)).map((t) => cache.get(t).parsed);
-  const found = searchRecords(years, searchQuery(), { recentFirst });
+  const found = searchRecords(periodBlocks(), searchQuery(), { recentFirst });
   if (!found.length) return [];
-  let where = 'All years';
-  if (yearsReading) where = 'Reading the other years…';
-  else if (years.length < yearTitles.length) where = years.map((y) => y.title).join(', ');
   const title = `Found ${found.length} record${found.length === 1 ? '' : 's'}`;
-  const { section, list } = card('month search-results', title, where, { sortable: false });
+  const { section, list } = card('month search-results', title, data.period.label, { sortable: false });
   list.append(...found.map(({ year, entry, marks }) => {
     const row = entryRow(entry, year);
     row.querySelector('.desc').replaceChildren(...markedText(entry.description, marks));
     return row;
   }));
   return [finishCard(section)];
-}
-
-function noResultsText() {
-  return yearsReading ? 'Searching…' : `No records found for "${searchQuery()}".`;
 }
 
 // Text with the given parts ([[from, to]]) highlighted.
@@ -816,16 +804,6 @@ function markedText(text, marks) {
   }
   nodes.push(text.slice(end));
   return nodes;
-}
-
-// Reads the years never read before, without the loading overlay (it would cover the search field).
-function readAllYears() {
-  const missing = yearTitles.filter((t) => !cache.has(t));
-  if (!missing.length || yearsReading) return;
-  yearsReading = run(() => fetchYears(missing), { overlay: false }).finally(() => {
-    yearsReading = null;
-    if (data && searching()) renderMonths();
-  });
 }
 
 // Fits the page's controls to the search field: the summary and the months' order make room for the results.
@@ -854,11 +832,9 @@ function showSearchOrder() {
 }
 showSearchOrder();
 
-$('search').addEventListener('focus', readAllYears);
 $('search').addEventListener('input', () => {
   const was = $('view-sheet').classList.contains('searching');
   showSearch();
-  readAllYears();
   clearTimeout(searchTimer);
   // The results wait for a short pause in typing.
   if (data && (was || searching())) searchTimer = setTimeout(renderMonths, 120);

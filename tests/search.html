@@ -16,8 +16,8 @@
 
     // Made-up records: [date, description] per year tab, oldest first.
     const tab = (title, records) => ({
-      title,
-      entries: records.map(([date, description], i) => ({ date, description, rowNumber: i + 5 })),
+      year: { title },
+      entries:records.map(([date, description], i) => ({ date, description, rowNumber: i + 5 })),
     });
     const years = [
       tab('2027', [['2027-01-05', 'Билa'], ['2027-03-01', 'phone bill'], [null, 'Billa']]),

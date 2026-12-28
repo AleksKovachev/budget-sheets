@@ -110,17 +110,17 @@ function byRecency(a, b) {
   return dateOf(b).localeCompare(dateOf(a)) || b.entry.rowNumber - a.entry.rowNumber;
 }
 
-// The records of the parsed year tabs that match: [{ year, entry, score, marks }], where marks are the
-// matching parts of the description ([[from, to]]). Sorted by relevance (equally good ones by recency),
-// or only by recency.
-export function searchRecords(years, query, { recentFirst = false } = {}) {
+// The records that match, from groups of entries ([{ year, entries }], year: a parsed year tab):
+// [{ year, entry, score, marks }], where marks are the matching parts of the description ([[from, to]]).
+// Sorted by relevance (equally good ones by recency), or only by recency.
+export function searchRecords(groups, query, { recentFirst = false } = {}) {
   const phrase = forms(query.trim().replace(/\s+/g, ' '));
   if (phrase.original.length < MIN_QUERY) return [];
   const words = phrase.original.split(' ').map(forms);
 
   const found = [];
-  for (const year of years) {
-    for (const entry of year.entries) {
+  for (const { year, entries } of groups) {
+    for (const entry of entries) {
       if (!entry.description) continue;
       const description = forms(entry.description);
       const places = words.map((word) => matchPart(description, word));
