@@ -88,7 +88,14 @@
           <button id="period-next" type="button" class="icon-button" title="Next period" aria-label="Next period"></button>
           <div id="period-panel" class="period-panel" role="dialog" aria-label="Choose a period" hidden></div>
         </div>
+        <div class="search-box" role="search" data-icon="search">
+          <input id="search" type="text" placeholder="Search descriptions" aria-label="Search descriptions"
+                 autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+          <button id="btn-search-clear" type="button" class="icon-button" title="Clear the search"
+                  aria-label="Clear the search" data-icon="close" hidden></button>
+        </div>
         <button id="btn-order" type="button" class="toggle-button" aria-label="Order of the months"></button>
+        <button id="btn-search-order" type="button" class="toggle-button" hidden></button>
       </div>
       <div id="notice" class="notice" aria-live="polite"></div>
 

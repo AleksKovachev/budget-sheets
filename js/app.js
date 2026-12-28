@@ -1,5 +1,5 @@
-// Main page: sign in, choose a spreadsheet, show the entries of a chosen period (read-only for now),
-// kept in sync with Google Sheets.
+// Main page: sign in, choose a spreadsheet, show the entries of a chosen period or the ones found by a
+// search, kept in sync with Google Sheets.
 
 import { isConfigured, initAuth, signIn, signOut, dropToken, getAccessToken, fetchUserEmail, watchIdle, IDLE_MS } from './auth.js';
 import { decryptFor } from './secret.js';
@@ -17,12 +17,16 @@ import { $, el, showError, setUpPage, withLoading, showSessionBanner, setUpUndo 
 import { icon, categoryIcon } from './icons.js';
 import { startSync, PAST_YEARS_MS } from './sync.js';
 import { PeriodPicker, monthPeriod, todayIso, periodQuery } from './period.js';
+import { searchRecords, MIN_QUERY } from './search.js';
 import { DEFAULT_SPREADSHEET, PEOPLE, BGN_PER_EUR, CATEGORIES, categoryStyle, badgeColours } from './config.js';
 
 const VIEWS = ['view-message', 'view-signin', 'view-pick', 'view-sheet'];
 
 // Replaced by the fixture in development (?fixture).
-let api = { getSpreadsheet, getValues, batchGetValues, batchUpdateValues, batchClearValues, insertRows, deleteRows, duplicateSheet, deleteSheet };
+let api = {
+  getSpreadsheet, getValues, batchGetValues, batchUpdateValues, batchClearValues, insertRows, deleteRows,
+  duplicateSheet, deleteSheet,
+};
 let editor = null; // Editing and adding entries (editor.js).
 let categoryList = []; // From the sheet's List tab (the Category dropdown).
 const rowInfo = new WeakMap(); // Entry row element -> { year, entry }
@@ -124,6 +128,7 @@ function signedOut(idle) {
   editor?.closePopup();
   document.querySelectorAll('dialog.modal').forEach((d) => d.remove());
   picker?.reset(defaultPeriod());
+  clearSearch();
   showOrder();
   undoList.clear();
   $('user').hidden = true;
@@ -182,6 +187,7 @@ async function openSpreadsheet(id) {
     // Another spreadsheet: nothing read from the old one applies.
     cache.clear();
     data = null;
+    clearSearch();
     storage.local.remove(TAB_KEY);
     undoList.clear();
   }
@@ -202,6 +208,7 @@ async function openSpreadsheet(id) {
       years: () => yearTitles.map(Number),
       period: savedPeriod() || defaultPeriod(),
       onChange: (period) => {
+        clearSearch(); // (A search covers all periods.)
         storage.local.set(PERIOD_KEY, JSON.stringify(period));
         run(() => load(period));
       },
@@ -332,7 +339,7 @@ async function refresh(titles) {
   const existing = titles.filter((t) => yearTitles.includes(t));
   await fetchYears(existing);
   if (!data) return;
-  const missing = titlesFor(data.period).filter((t) => !cache.has(t));
+  const missing = shownTitles().filter((t) => !cache.has(t));
   if (missing.length) await fetchYears(missing);
   showPeriod(data.period);
 }
@@ -355,6 +362,11 @@ const cache = new Map();
 // The years the period needs, plus the newest year (for the current balance).
 function titlesFor(period) {
   return [...new Set([...yearsFor(period), yearTitles[0]])];
+}
+
+// The years to keep fresh: every year while searching, otherwise the ones the shown period needs.
+function shownTitles() {
+  return searching() ? yearTitles : titlesFor(data.period);
 }
 
 // Reads the given year tabs; returns the titles whose content changed.
@@ -411,7 +423,7 @@ async function syncNow() {
   let tabsChanged = Date.now() - metaReadAt >= META_INTERVAL_MS && (await reloadMeta());
   const due = () => {
     const now = Date.now();
-    return titlesFor(data.period).filter((t) => t === yearTitles[0] || now - (cache.get(t)?.fetchedAt || 0) >= PAST_YEARS_MS);
+    return shownTitles().filter((t) => t === yearTitles[0] || now - (cache.get(t)?.fetchedAt || 0) >= PAST_YEARS_MS);
   };
   let changed;
   try {
@@ -607,10 +619,19 @@ function renderProblems() {
   $('problems-list').replaceChildren(...items.map((item) => el('li', item.bad ? 'bad' : null, item.text)));
 }
 
+// The month cards, or the search results in their place.
 function renderMonths() {
   hidePopover();
   openSwipe = null; // (Its row is replaced.)
   swipe = null;
+  const cards = searching() ? resultCards() : monthCards();
+  $('months').replaceChildren(...cards);
+  $('empty').textContent = searching() ? noResultsText() : 'No entries in this period.';
+  $('empty').hidden = cards.length > 0;
+  markClippedDescriptions();
+}
+
+function monthCards() {
   const cards = [];
   for (const year of data.years) {
     // The carry-over belongs before January, when the period includes 1 January.
@@ -619,14 +640,13 @@ function renderMonths() {
     for (const item of periodBlocks().filter((b) => b.year === year)) cards.push(monthCard(item));
   }
   if (newestFirst()) cards.reverse();
-  $('months').replaceChildren(...cards);
-  $('empty').hidden = cards.length > 0;
-  markClippedDescriptions();
+  return cards;
 }
 
 // addDate (optional): shows a "+" in the header that opens Add record with that date.
 // month (optional, 'YYYY-MM'): shows a link to that month's statistics.
-function card(className, title, meta, addDate, month) {
+// sortable: shows the button for the order of the entries.
+function card(className, title, meta, { addDate, month, sortable = true } = {}) {
   const section = el('section', className);
   const sticky = el('div', 'month-sticky');
   const inner = el('div', 'month-sticky-inner');
@@ -651,7 +671,7 @@ function card(className, title, meta, addDate, month) {
     heading.append(stats);
   }
   head.append(heading, el('span', 'muted', meta));
-  inner.append(head, columnHeader());
+  inner.append(head, columnHeader(sortable));
   sticky.append(inner);
   const list = el('div', 'entries');
   // The header sticks within .month-body only, which holds every row but the last (finishCard): once
@@ -671,12 +691,19 @@ function finishCard(section) {
   return section;
 }
 
-function columnHeader() {
+function columnHeader(sortable) {
   const row = el('div', 'entry entry-head');
   const amounts = el('span', 'amounts');
   amounts.append(...PEOPLE.map((p) => el('span', `who wide person-${p.key}`, p.name)), el('span', 'who narrow', 'Amount'));
-  // Entry order inside the cards: one setting for all cards, switchable from any of them.
   const date = el('span', 'date-head');
+  date.append(el('span', null, 'Date'));
+  if (sortable) date.append(entryOrderButton());
+  row.append(date, el('span', null, 'Description'), amounts);
+  return row;
+}
+
+// Entry order inside the cards: one setting for all cards, switchable from any of them.
+function entryOrderButton() {
   const sort = el('button', 'sort-button');
   sort.type = 'button';
   const newest = newestEntriesFirst();
@@ -687,9 +714,7 @@ function columnHeader() {
     storage.local.set(ENTRY_ORDER_KEY, newestEntriesFirst() ? 'oldest' : 'newest');
     renderMonths();
   });
-  date.append(el('span', null, 'Date'), sort);
-  row.append(date, el('span', null, 'Description'), amounts);
-  return row;
+  return sort;
 }
 
 function newestEntriesFirst() {
@@ -707,7 +732,7 @@ function monthCard({ year, block, entries }) {
   const addDate = todayMonth === block.month
     ? `${todayMonth}-${String(today.getDate()).padStart(2, '0')}`
     : lastDate || `${block.month}-01`;
-  const { section, list } = card('month', monthName(block.month), meta, addDate, block.month);
+  const { section, list } = card('month', monthName(block.month), meta, { addDate, month: block.month });
   const newest = newestEntriesFirst();
   const ordered = newest ? [...entries].reverse() : entries;
   const n = entries.length;
@@ -749,6 +774,114 @@ function carryCard(year) {
   const { section, list } = card('month carry-card', `Carried over from ${year.year - 1}`, 'Balance at the end of last year');
   list.append(entryRow(year.carry, year));
   return finishCard(section);
+}
+
+// ---- Search: records of all years by parts of their descriptions (search.js), shown instead of the months ----
+
+let recentFirst = false; // Order of the results: the most relevant or the most recent first.
+let yearsReading = null; // Reading the years that aren't in the cache yet.
+let searchTimer = 0;
+
+const searchQuery = () => $('search').value.trim();
+const searching = () => searchQuery().length >= MIN_QUERY;
+
+function resultCards() {
+  const years = yearTitles.filter((t) => cache.has(t)).map((t) => cache.get(t).parsed);
+  const found = searchRecords(years, searchQuery(), { recentFirst });
+  if (!found.length) return [];
+  let where = 'All years';
+  if (yearsReading) where = 'Reading the other years…';
+  else if (years.length < yearTitles.length) where = years.map((y) => y.title).join(', ');
+  const title = `Found ${found.length} record${found.length === 1 ? '' : 's'}`;
+  const { section, list } = card('month search-results', title, where, { sortable: false });
+  list.append(...found.map(({ year, entry, marks }) => {
+    const row = entryRow(entry, year);
+    row.querySelector('.desc').replaceChildren(...markedText(entry.description, marks));
+    return row;
+  }));
+  return [finishCard(section)];
+}
+
+function noResultsText() {
+  return yearsReading ? 'Searching…' : `No records found for "${searchQuery()}".`;
+}
+
+// Text with the given parts ([[from, to]]) highlighted.
+function markedText(text, marks) {
+  const nodes = [];
+  let end = 0;
+  for (const [from, to] of marks) {
+    nodes.push(text.slice(end, from), el('mark', null, text.slice(from, to)));
+    end = to;
+  }
+  nodes.push(text.slice(end));
+  return nodes;
+}
+
+// Reads the years never read before, without the loading overlay (it would cover the search field).
+function readAllYears() {
+  const missing = yearTitles.filter((t) => !cache.has(t));
+  if (!missing.length || yearsReading) return;
+  yearsReading = run(() => fetchYears(missing), { overlay: false }).finally(() => {
+    yearsReading = null;
+    if (data && searching()) renderMonths();
+  });
+}
+
+// Fits the page's controls to the search field: the summary and the months' order make room for the results.
+function showSearch() {
+  const on = searching();
+  $('view-sheet').classList.toggle('searching', on);
+  $('btn-search-clear').hidden = !$('search').value;
+  $('btn-order').hidden = on;
+  $('btn-search-order').hidden = !on;
+}
+
+// Empties the search field; the caller redraws the page if needed.
+function clearSearch() {
+  clearTimeout(searchTimer);
+  $('search').value = '';
+  showSearch();
+}
+
+function showSearchOrder() {
+  const button = $('btn-search-order');
+  button.replaceChildren(
+    icon(recentFirst ? 'orderReverse' : 'relevance'),
+    el('span', null, recentFirst ? 'Most recent' : 'Most relevant'),
+  );
+  button.title = `Showing the most ${recentFirst ? 'recent' : 'relevant'} records first. Click to switch.`;
+}
+showSearchOrder();
+
+$('search').addEventListener('focus', readAllYears);
+$('search').addEventListener('input', () => {
+  const was = $('view-sheet').classList.contains('searching');
+  showSearch();
+  readAllYears();
+  clearTimeout(searchTimer);
+  // The results wait for a short pause in typing.
+  if (data && (was || searching())) searchTimer = setTimeout(renderMonths, 120);
+});
+$('search').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') $('search').blur(); // (Closes the on-screen keyboard.)
+  if (event.key === 'Escape') endSearch();
+});
+$('btn-search-clear').addEventListener('click', () => {
+  endSearch();
+  $('search').focus();
+});
+$('btn-search-order').addEventListener('click', () => {
+  recentFirst = !recentFirst;
+  showSearchOrder();
+  if (data) renderMonths();
+});
+
+// Back to the months of the shown period.
+function endSearch() {
+  const was = $('view-sheet').classList.contains('searching');
+  clearSearch();
+  if (was && data) renderMonths();
 }
 
 function dateCell(entry) {
@@ -942,9 +1075,10 @@ $('months').addEventListener('click', (event) => {
 
 // ---- Swiping a row (finger or mouse): to the right it shows "Insert an empty record above / below" and
 // "Duplicate record", to the left "Delete record". The row stays open on its buttons until one is pressed
-// or anything else is.
+// or anything else is. Search results have no inserting: the rows next to them are from other places.
 
-const SWIPE_OPEN = { left: 168, right: 64 }; // How far the row stays moved while that side's buttons show.
+// How far the row stays moved while the buttons of that side ('left' or 'right') show: their width.
+const openWidth = (layer, side) => layer.querySelector(`.swipe-side.${side}`).offsetWidth;
 let swipe = null; // The drag in progress: { row, startX, startY, base, active, layer }
 let openSwipe = null; // The row resting open: { row, layer, offset }
 
@@ -971,12 +1105,14 @@ function swipeLayer(row) {
     return b;
   };
   const left = el('div', 'swipe-side left');
-  const { above, below } = gaps;
-  left.append(
-    button('add', 'rowAbove', 'Insert an empty record above', () => editor.insertEmpty(year, above.row, above.date)),
-    button('add', 'rowBelow', 'Insert an empty record below', () => editor.insertEmpty(year, below.row, below.date)),
-    button('add', 'copy', 'Duplicate record', () => editor.duplicateEntry(year, entry)),
-  );
+  if (gaps) {
+    const { above, below } = gaps;
+    left.append(
+      button('add', 'rowAbove', 'Insert an empty record above', () => editor.insertEmpty(year, above.row, above.date)),
+      button('add', 'rowBelow', 'Insert an empty record below', () => editor.insertEmpty(year, below.row, below.date)),
+    );
+  }
+  left.append(button('add', 'copy', 'Duplicate record', () => editor.duplicateEntry(year, entry)));
   const right = el('div', 'swipe-side right');
   right.append(button('delete', 'trash', 'Delete record', () => editor.deleteEntry(year, entry)));
   layer.append(left, right);
@@ -1014,7 +1150,8 @@ $('months').addEventListener('pointerdown', (event) => {
   }
   if (!row || onButton) return;
   const base = openSwipe?.row === row ? openSwipe.offset : 0;
-  swipe = { row, startX: event.clientX, startY: event.clientY, base, active: false, layer: openSwipe?.row === row ? openSwipe.layer : null };
+  const layer = openSwipe?.row === row ? openSwipe.layer : null;
+  swipe = { row, startX: event.clientX, startY: event.clientY, base, active: false, layer };
 });
 $('months').addEventListener('pointermove', (event) => {
   if (!swipe) return;
@@ -1035,7 +1172,7 @@ $('months').addEventListener('pointermove', (event) => {
   }
   // Past the buttons' width the row follows the finger only a little.
   let offset = swipe.base + dx;
-  const max = offset > 0 ? SWIPE_OPEN.left : SWIPE_OPEN.right;
+  const max = openWidth(swipe.layer, offset > 0 ? 'left' : 'right');
   if (Math.abs(offset) > max) offset = Math.sign(offset) * (max + (Math.abs(offset) - max) * 0.3);
   swipe.offset = offset;
   moveRow(swipe.row, swipe.layer, offset);
@@ -1052,8 +1189,9 @@ for (const type of ['pointerup', 'pointercancel']) {
     suppressNextClick = true;
     row.style.transition = 'transform 0.18s ease';
     const side = offset > 0 ? 'left' : 'right';
-    if (event.type === 'pointerup' && Math.abs(offset) > SWIPE_OPEN[side] * 0.45) {
-      const rest = Math.sign(offset) * SWIPE_OPEN[side];
+    const width = openWidth(layer, side);
+    if (event.type === 'pointerup' && Math.abs(offset) > width * 0.45) {
+      const rest = Math.sign(offset) * width;
       moveRow(row, layer, rest);
       openSwipe = { row, layer, offset: rest };
     } else {

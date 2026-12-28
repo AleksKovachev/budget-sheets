@@ -261,6 +261,21 @@ select:open, select:open:hover { background: var(--pressed); border-color: var(-
 .toolbar.view-bar, .full-width .view-bar { border-bottom: none; margin-bottom: 0; }
 .view-bar select { min-width: 7rem; }
 
+/* Search field: the magnifying glass and the clear button lie inside it. */
+.search-box { position: relative; flex: 1 1 0; min-width: 0; max-width: 26rem; }
+.search-box > .icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+/* 16px: with smaller text iPhones zoom the page in when the field gets the focus. */
+.search-box input { width: 100%; padding: 5px 38px 5px 36px; font-size: 16px; background: var(--surface); text-overflow: ellipsis; }
+.search-box input:hover { background: var(--hover); }
+.search-box input:focus { background: var(--bg); border-color: var(--accent); outline: none; }
+.search-box .icon-button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); padding: 5px; border: none; background: none; }
+.search-box .icon-button:active { color: var(--accent); }
+.search-box .icon-button svg.icon { width: 16px; height: 16px; }
+/* Only the results show while searching; descriptions wrap, so the highlighted part is always visible. */
+.searching :is(#summary, #problems) { display: none; }
+.search-results .desc { white-space: normal; overflow-wrap: anywhere; }
+mark { background: color-mix(in srgb, var(--accent) 32%, transparent); color: inherit; border-radius: 3px; }
+
 .tabs { display: flex; gap: 6px; overflow-x: auto; }
 .tab { white-space: nowrap; }
 .tab.active { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }

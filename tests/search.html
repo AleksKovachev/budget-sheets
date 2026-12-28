@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Search test</title>
+  <style>
+    body { font: 14px/1.4 system-ui, sans-serif; margin: 16px; }
+    .ok { color: #137333; } .fail { color: #c5221f; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>Which records a search finds, and in what order (searchRecords)</h1>
+  <div id="out"></div>
+  <script type="module">
+    import { searchRecords } from '../js/search.js';
+
+    // Made-up records: [date, description] per year tab, oldest first.
+    const tab = (title, records) => ({
+      title,
+      entries: records.map(([date, description], i) => ({ date, description, rowNumber: i + 5 })),
+    });
+    const years = [
+      tab('2027', [['2027-01-05', 'Билa'], ['2027-03-01', 'phone bill'], [null, 'Billa']]),
+      tab('2026', [
+        ['2026-01-02', 'Billa'], ['2026-02-03', 'Billa - fruit'], ['2026-03-04', 'Била'], ['2026-04-05', 'Ebag'],
+        ['2026-05-06', 'е баг'], ['2026-06-07', 'E-Bag'], ['2026-07-08', 'fruit, Lidl'], ['2026-08-09', 'пкк'],
+        ['2026-09-10', 'кафе'], ['2026-10-11', ''],
+      ]),
+    ];
+    const find = (query, options) => searchRecords(years, query, options).map(({ entry }) => entry.description);
+    const marked = (query) => searchRecords(years, query)
+      .map(({ entry, marks }) => marks.map(([from, to]) => entry.description.slice(from, to)).join('|'));
+
+    const cases = [
+      ['as typed first, then the same sound; equal ones by recency', find('billa'),
+        ['Billa', 'Billa', 'Billa - fruit', 'Билa', 'Била']],
+      ['most recent first, undated last in their year', find('billa', { recentFirst: true }),
+        ['Билa', 'Billa', 'Била', 'Billa - fruit', 'Billa']],
+      ['part of a word', find('hon'), ['phone bill']],
+      ['every word, in any order', find('lidl fruit'), ['fruit, Lidl']],
+      ['across a space or a hyphen', find('ebag'), ['Ebag', 'E-Bag', 'е баг']],
+      ['with a space the record doesn\'t have', find('е баг'), ['е баг', 'E-Bag', 'Ebag']],
+      ['accents don\'t matter', find('café'), ['кафе']],
+      ['a double letter doesn\'t match every single one', find('кк'), ['пкк']],
+      ['one letter is too short', find('b'), []],
+      ['nothing found', find('zzz'), []],
+      ['highlighted parts', marked('fruit lidl'), ['fruit|Lidl']],
+      ['highlighted parts in the other alphabet', marked('кафе'), ['кафе']],
+    ];
+    let failed = 0;
+    for (const [name, got, want] of cases) {
+      const ok = JSON.stringify(got) === JSON.stringify(want);
+      if (!ok) failed++;
+      const p = document.createElement('p');
+      p.className = ok ? 'ok' : 'fail';
+      p.textContent = `${ok ? '✓' : '✗'} ${name}: ${JSON.stringify(got)}${ok ? '' : ` (expected ${JSON.stringify(want)})`}`;
+      document.getElementById('out').append(p);
+    }
+    const summary = document.createElement('p');
+    summary.className = failed ? 'fail' : 'ok';
+    summary.textContent = failed ? `${failed} failed` : 'All passed';
+    document.getElementById('out').append(summary);
+  </script>
+</body>
+</html>

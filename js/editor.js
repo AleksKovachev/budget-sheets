@@ -207,7 +207,8 @@ export function createEditor(ctx) {
   }
 
   // Entry menu (right-click, or press and hold on a phone). gaps: { above, below } -> { row, date } for
-  // inserting an empty record on that side of the entry as it is shown.
+  // inserting an empty record on that side of the entry as it is shown. Without gaps (search results)
+  // there's no inserting.
   function openEntryMenu(anchor, year, entry, gaps) {
     if (entry.kind === 'carry') return;
     const menu = el('div', 'menu');
@@ -223,16 +224,17 @@ export function createEditor(ctx) {
         action();
       });
       menu.append(button);
-      return button;
     };
-    const first = item('Insert empty record above', 'rowAbove', '',
-      () => insertEmpty(year, gaps.above.row, gaps.above.date));
-    item('Insert empty record below', 'rowBelow', '', () => insertEmpty(year, gaps.below.row, gaps.below.date));
+    if (gaps) {
+      const { above, below } = gaps;
+      item('Insert empty record above', 'rowAbove', '', () => insertEmpty(year, above.row, above.date));
+      item('Insert empty record below', 'rowBelow', '', () => insertEmpty(year, below.row, below.date));
+    }
     item('Duplicate entry', 'copy', '', () => duplicateEntry(year, entry));
     menu.append(el('div', 'menu-sep'));
     item('Delete entry', 'trash', 'danger', () => deleteEntry(year, entry));
     showPopup(menu, anchor);
-    first.focus();
+    menu.querySelector('.menu-item').focus();
   }
 
   async function setCells(year, entry, cells) {

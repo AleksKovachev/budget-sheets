@@ -25,8 +25,8 @@ when it writes to it).
   to try the real sign-in (see SETUP.md).
 - The fixture is made from an .xlsx export of the spreadsheet:
   `python tools/xlsx_to_fixture.py "private/<export>.xlsx"`.
-- Test pages: `tests/parser.html` (the parser against the sheet's own balance for every year tab) and
-  `tests/placement.html` (where new entries go).
+- Test pages: `tests/parser.html` (the parser against the sheet's own balance for every year tab),
+  `tests/placement.html` (where new entries go) and `tests/search.html` (what a search finds, and its order).
 - Dev pages: `dev/phone.html` (the app in a phone frame; the "Phone view" button on localhost),
   `dev/icons.html` (every icon, category badge and chart colour) and `dev/default-sheet.html` (makes the
   encrypted default-spreadsheet values for `js/config.js`). Add `?widthcheck` to any page to see what
@@ -41,8 +41,9 @@ when it writes to it).
 
 | File | What it does |
 |---|---|
-| `index.html`, `js/app.js` | Main page: period picker, balance card, totals table, month cards with entries, swiping rows (right: insert above/below and duplicate; left: delete), the entry menu (right-click, or press and hold), undo/redo. |
+| `index.html`, `js/app.js` | Main page: period picker, search bar (results replace the month cards), balance card, totals table, month cards with entries, swiping rows (right: insert above/below and duplicate; left: delete), the entry menu (right-click, or press and hold), undo/redo. |
 | `js/editor.js` | Every edit made from the main page: dates, categories, descriptions, amounts, adding, inserting, duplicating and deleting entries. |
+| `js/search.js` | Finds records of all years by parts of their descriptions, in either alphabet ("Billa" also finds "Била"), and sorts them by relevance or recency. |
 | `raw.html`, `js/raw.js` | Raw data page: a year tab as an editable grid. |
 | `stats.html`, `js/stats.js` | Statistics page: dashboard gauges, expenses by category, expenses over time, period to period comparison, expenses report, and filters that apply to all of them. |
 | `js/charts.js` | SVG charts for the statistics page (gauge, donut, stacked columns, lines). |
